@@ -99,6 +99,8 @@ func ayGrammKeyIcon(_ key: String) -> UIImage? {
         return ayGrammIcon("globe", AyGrammColor.blue)
     case AyGrammSettings.cipherKey:
         return ayGrammIcon("lock.fill", AyGrammColor.indigo)
+    case AyGrammSettings.onceKey:
+        return ayGrammIcon("eye.slash", AyGrammColor.orange)
     case AyGrammSettings.voiceSendKey:
         return ayGrammIcon("waveform", AyGrammColor.pink)
     case AyGrammSettings.autoReplyKey:
