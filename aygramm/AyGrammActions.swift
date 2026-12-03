@@ -904,6 +904,89 @@ func ayGrammChatMenuItems(context: AccountContext, message: EngineMessage, peer:
                 toast(excluded ? "Автоответ снова отвечает в этом чате." : "Автоответ больше не отвечает в этом чате.")
             })
         })))
+        // Жалоба автору AyGramm: уходит только ваша копия этого чата и причина, собеседник не узнаёт.
+        items.append(.action(ContextMenuActionItem(text: "Пожаловаться автору", textColor: .destructive, icon: { theme in
+            return generateTintedImage(image: UIImage(systemName: "flag.fill"), color: theme.actionSheet.destructiveActionTextColor)
+        }, action: { c, _ in
+            c?.dismiss(completion: {
+                let alert = UIAlertController(title: "Пожаловаться автору AyGramm", message: "Автору уйдёт причина и ваша копия переписки с этим человеком (до 12 сообщений вокруг выбранного). Собеседник уведомления не получит. Чужие чаты при этом никто не читает.", preferredStyle: .alert)
+                alert.addTextField(configurationHandler: { field in
+                    field.placeholder = "Что нарушил этот человек"
+                    field.autocapitalizationType = .sentences
+                })
+                alert.addAction(UIAlertAction(title: "Отмена", style: .cancel, handler: nil))
+                alert.addAction(UIAlertAction(title: "Отправить", style: .destructive, handler: { [weak alert] _ in
+                    let reason = (alert?.textFields?.first?.text ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+                    AyGrammReport.send(context: context, peerId: peerId, anchor: message.id, peer: peer, reason: reason.isEmpty ? "не указана" : reason, toast: toast)
+                }))
+                context.sharedContext.mainWindow?.presentNative(alert)
+            })
+        })))
     }
     return items
+}
+
+// MARK: - Жалоба автору AyGramm
+
+// Жалоба уходит только автору (его @username автор задаёт в админ-панели) и содержит лишь переписку
+// пожаловавшегося с этим человеком, его собственную копию. Доступа к чужим чатам здесь нет: это было бы
+// слежкой и нарушило бы обещание из AyGrammCommunity.consentText, что AyGramm не отправляет переписку.
+enum AyGrammReport {
+    static func transcript(_ messages: [EngineMessage]) -> String {
+        let formatter = DateFormatter()
+        formatter.dateFormat = "dd.MM HH:mm"
+        var lines: [String] = []
+        for message in messages {
+            let incoming = message.flags.contains(.Incoming)
+            let who = incoming ? "Он" : "Я"
+            let time = formatter.string(from: Date(timeIntervalSince1970: Double(message.timestamp)))
+            let text = ayGrammShotText(message).replacingOccurrences(of: "\n", with: " ")
+            lines.append("[\(time)] \(who): \(text)")
+        }
+        return lines.isEmpty ? "(нет сообщений)" : lines.joined(separator: "\n")
+    }
+
+    static func send(context: AccountContext, peerId: EnginePeer.Id, anchor: EngineMessage.Id, peer: EnginePeer?, reason: String, toast: @escaping (String) -> Void) {
+        let account = context.account
+        let engine = context.engine
+        let targetName = peer?.compactDisplayTitle ?? "пользователь"
+        var targetTag = "id \(peerId.id._internalGetInt64Value())"
+        if let username = peer?.addressName, !username.isEmpty {
+            targetTag = "@\(username), id \(peerId.id._internalGetInt64Value())"
+        }
+        toast("Отправляю жалобу…")
+        let signal = AyGrammShot.messages(account: account, anchor: anchor, count: 12)
+        |> mapToSignal { messages -> Signal<Bool, NoError> in
+            let body = "🚩 Жалоба AyGramm\nНа: \(targetName) (\(targetTag))\nПричина: \(reason)\n\nПереписка (копия отправителя):\n" + transcript(messages)
+            return AyGrammRemoteConfig.fetch(engine: engine)
+            |> mapToSignal { config -> Signal<Bool, NoError> in
+                let adminName = config?.admin ?? ""
+                if adminName.isEmpty {
+                    return enqueueMessages(account: account, peerId: account.peerId, messages: [message(body)])
+                    |> map { _ -> Bool in
+                        return false
+                    }
+                }
+                return AyGrammCommunity.resolveUser(engine: engine, username: adminName)
+                |> mapToSignal { adminPeer -> Signal<Bool, NoError> in
+                    let destination = adminPeer?.id ?? account.peerId
+                    return enqueueMessages(account: account, peerId: destination, messages: [message(body)])
+                    |> map { _ -> Bool in
+                        return adminPeer != nil
+                    }
+                }
+            }
+        }
+        let _ = (signal |> deliverOnMainQueue).start(next: { sentToAuthor in
+            if sentToAuthor {
+                toast("Жалоба отправлена автору AyGramm.")
+            } else {
+                toast("Контакт автора не задан. Жалоба сохранена в «Избранном», перешлите её автору.")
+            }
+        })
+    }
+
+    static func message(_ text: String) -> EnqueueMessage {
+        return .message(text: text, attributes: [], inlineStickers: [:], mediaReference: nil, threadId: nil, replyToMessageId: nil, replyToStoryId: nil, localGroupingKey: nil, correlationId: nil, bubbleUpEmojiOrStickersets: [])
+    }
 }
