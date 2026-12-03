@@ -358,6 +358,7 @@ public enum AyGrammSendMode {
     case translate
     case cipher
     case voice
+    case once
 }
 
 public struct AyGrammSendMenuItem {
@@ -425,6 +426,9 @@ public enum AyGrammOutgoing {
         if AyGrammSettings.value(AyGrammSettings.translateKey) {
             items.append(AyGrammSendMenuItem(id: "translate", title: "Перевести на \(AyGrammTranslate.languageName) и отправить", icon: "globe", mode: .translate))
         }
+        if AyGrammSettings.value(AyGrammSettings.onceKey) && peerId.namespace == Namespaces.Peer.CloudUser {
+            items.append(AyGrammSendMenuItem(id: "once", title: "Одноразовое: исчезнет после прочтения", icon: "eye.slash", mode: .once))
+        }
         if AyGrammSettings.value(AyGrammSettings.cipherKey) && !AyGrammCipher.password.isEmpty {
             items.append(AyGrammSendMenuItem(id: "cipher", title: "Отправить шифровкой", icon: "lock.fill", mode: .cipher))
         }
@@ -455,6 +459,14 @@ func ayGrammSpecialSend(account: Account, peerId: PeerId, messages: [EnqueueMess
                 return message
             }
             return .message(text: encrypted, attributes: attributes.filter { !($0 is TextEntitiesMessageAttribute) }, inlineStickers: inlineStickers, mediaReference: mediaReference, threadId: threadId, replyToMessageId: replyToMessageId, replyToStoryId: replyToStoryId, localGroupingKey: localGroupingKey, correlationId: correlationId, bubbleUpEmojiOrStickersets: bubbleUpEmojiOrStickersets)
+        }
+        return enqueueMessages(account: account, peerId: peerId, messages: updated)
+    case .once:
+        let updated = messages.map { message -> EnqueueMessage in
+            guard case let .message(text, attributes, inlineStickers, mediaReference, threadId, replyToMessageId, replyToStoryId, localGroupingKey, correlationId, bubbleUpEmojiOrStickersets) = message, !text.isEmpty else {
+                return message
+            }
+            return .message(text: AyGrammOnce.encode(text), attributes: attributes.filter { !($0 is TextEntitiesMessageAttribute) }, inlineStickers: inlineStickers, mediaReference: mediaReference, threadId: threadId, replyToMessageId: replyToMessageId, replyToStoryId: replyToStoryId, localGroupingKey: localGroupingKey, correlationId: correlationId, bubbleUpEmojiOrStickersets: bubbleUpEmojiOrStickersets)
         }
         return enqueueMessages(account: account, peerId: peerId, messages: updated)
     case .translate:
@@ -744,7 +756,7 @@ public enum AyGrammShot {
 
 // Список для шапки меню AyGramm и для окна после обновления.
 public enum AyGrammWhatsNew {
-    public static let text = "• Автоответ: расписание, кому отвечать, шаблоны, умные ответы по словам, журнал.\n• Все 213 шрифтов пишут и русскими буквами, слово меняет шрифт сразу при наборе.\n• 21 эффект голоса, при выборе звучит образец.\n• Меню «Отправить»: бомба, перевод, шифровка, отправка голосом.\n• Меню сообщения → AyGramm: статистика, скриншот, кружок, «Напомнить», заметка о человеке, голосовое файлом.\n• Профиль: дата регистрации, взаимный контакт, ваша заметка.\n• Сокращения: ;адрес превращается в ваш текст.\n• Призрак: «Призрак целиком» и обычный режим для выбранных чатов.\n• Экранное время и новое меню AyGramm с логотипом."
+    public static let text = "• Одноразовые сообщения: в личном чате зажмите «Отправить», собеседник с AyGramm увидит текст один раз.\n• Крафт: 3 украшения превращаются в один NFT.\n• Общий профиль: ваши украшения и значок видят все пользователи AyGramm, когда автор добавит ваш код.\n• Автор может объявить обновление, старая версия заранее предупредит.\n• Админ-панель: дата регистрации и последний вход подписчиков."
     static let seenKey = "AyGrammLastSeenVersion"
 
     // true один раз после обновления на новую сборку. Первый запуск только запоминает версию.
