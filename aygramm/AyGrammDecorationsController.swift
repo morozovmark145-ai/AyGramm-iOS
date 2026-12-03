@@ -15,11 +15,13 @@ private final class AyGrammDecorationsArguments {
     let openItem: (Int) -> Void
     let add: () -> Void
     let changeRating: (Int) -> Void
+    let editAppearance: (Bool) -> Void
 
-    init(openItem: @escaping (Int) -> Void, add: @escaping () -> Void, changeRating: @escaping (Int) -> Void) {
+    init(openItem: @escaping (Int) -> Void, add: @escaping () -> Void, changeRating: @escaping (Int) -> Void, editAppearance: @escaping (Bool) -> Void) {
         self.openItem = openItem
         self.add = add
         self.changeRating = changeRating
+        self.editAppearance = editAppearance
     }
 }
 
@@ -33,6 +35,10 @@ private enum AyGrammDecorationsEntry: ItemListNodeEntry {
     case ratingUp
     case ratingDown
     case ratingFooter
+    case appearanceHeader
+    case appearanceBadge(String)
+    case appearanceStatus(String)
+    case appearanceFooter
 
     var section: ItemListSectionId {
         switch self {
@@ -40,6 +46,8 @@ private enum AyGrammDecorationsEntry: ItemListNodeEntry {
             return 0
         case .ratingHeader, .rating, .ratingUp, .ratingDown, .ratingFooter:
             return 1
+        case .appearanceHeader, .appearanceBadge, .appearanceStatus, .appearanceFooter:
+            return 2
         }
     }
 
@@ -63,6 +71,14 @@ private enum AyGrammDecorationsEntry: ItemListNodeEntry {
             return 9103
         case .ratingFooter:
             return 9104
+        case .appearanceHeader:
+            return 9200
+        case .appearanceBadge:
+            return 9201
+        case .appearanceStatus:
+            return 9202
+        case .appearanceFooter:
+            return 9203
         }
     }
 
@@ -99,6 +115,18 @@ private enum AyGrammDecorationsEntry: ItemListNodeEntry {
             })
         case .ratingFooter:
             return ItemListTextItem(presentationData: presentationData, text: .plain("Рейтинг-украшение виден только в этом меню. Настоящий рейтинг Telegram в профиле не меняется."), sectionId: self.section)
+        case .appearanceHeader:
+            return ItemListSectionHeaderItem(presentationData: presentationData, text: "ВНЕШНИЙ ВИД ПРОФИЛЯ", sectionId: self.section)
+        case let .appearanceBadge(value):
+            return ItemListDisclosureItem(presentationData: presentationData, systemStyle: .glass, icon: ayGrammIcon("rosette", AyGrammColor.purple), title: "Значок", label: value.isEmpty ? "не задан" : value, sectionId: self.section, style: .blocks, action: {
+                arguments.editAppearance(true)
+            })
+        case let .appearanceStatus(value):
+            return ItemListDisclosureItem(presentationData: presentationData, systemStyle: .glass, icon: ayGrammIcon("text.quote", AyGrammColor.blue), title: "Статус", label: value.isEmpty ? "не задан" : value, sectionId: self.section, style: .blocks, action: {
+                arguments.editAppearance(false)
+            })
+        case .appearanceFooter:
+            return ItemListTextItem(presentationData: presentationData, text: .plain("Значок и статус увидят все пользователи AyGramm, когда автор добавит ваш код (Профиль и украшения → «Код для общего профиля»). Значок до 24 символов, статус до 80."), sectionId: self.section)
         }
     }
 }
@@ -106,6 +134,7 @@ private enum AyGrammDecorationsEntry: ItemListNodeEntry {
 func ayGrammDecorationsController(context: AccountContext) -> ViewController {
     let itemsPromise = ValuePromise<[AyGrammDecorationItem]>(AyGrammDecorations.items(), ignoreRepeated: true)
     let ratingPromise = ValuePromise<Int>(AyGrammDecorations.ratingLevel, ignoreRepeated: true)
+    let appearancePromise = ValuePromise<Int>(0, ignoreRepeated: false)
     let actionsDisposable = DisposableSet()
 
     var pushControllerImpl: ((ViewController) -> Void)?
@@ -157,14 +186,35 @@ func ayGrammDecorationsController(context: AccountContext) -> ViewController {
     }, changeRating: { delta in
         AyGrammDecorations.ratingLevel = AyGrammDecorations.ratingLevel + delta
         ratingPromise.set(AyGrammDecorations.ratingLevel)
+    }, editAppearance: { isBadge in
+        let title = isBadge ? "Значок AyGramm" : "Статус AyGramm"
+        let current = isBadge ? AyGrammProfile.badge : AyGrammProfile.status
+        let alert = UIAlertController(title: title, message: isBadge ? "Короткая подпись, до 24 символов. Пустой текст уберёт значок." : "Строка о себе, до 80 символов. Пустой текст уберёт статус.", preferredStyle: .alert)
+        alert.addTextField(configurationHandler: { field in
+            field.text = current
+            field.placeholder = isBadge ? "Например: Основатель" : "Например: на связи вечером"
+            field.autocapitalizationType = .sentences
+        })
+        alert.addAction(UIAlertAction(title: "Отмена", style: .cancel, handler: nil))
+        alert.addAction(UIAlertAction(title: "Сохранить", style: .default, handler: { [weak alert] _ in
+            let text = alert?.textFields?.first?.text ?? ""
+            if isBadge {
+                AyGrammProfile.badge = text
+            } else {
+                AyGrammProfile.status = text
+            }
+            appearancePromise.set(0)
+        }))
+        context.sharedContext.mainWindow?.presentNative(alert)
     })
 
     let signal = combineLatest(queue: .mainQueue(),
         context.sharedContext.presentationData,
         itemsPromise.get(),
-        ratingPromise.get()
+        ratingPromise.get(),
+        appearancePromise.get()
     )
-    |> map { presentationData, items, rating -> (ItemListControllerState, (ItemListNodeState, Any)) in
+    |> map { presentationData, items, rating, _ -> (ItemListControllerState, (ItemListNodeState, Any)) in
         var entries: [AyGrammDecorationsEntry] = [.giftsHeader]
         for item in items {
             entries.append(.gift(Int32(item.index), item.title, item.isUpgraded))
@@ -176,6 +226,10 @@ func ayGrammDecorationsController(context: AccountContext) -> ViewController {
         entries.append(.ratingUp)
         entries.append(.ratingDown)
         entries.append(.ratingFooter)
+        entries.append(.appearanceHeader)
+        entries.append(.appearanceBadge(AyGrammProfile.badge ?? ""))
+        entries.append(.appearanceStatus(AyGrammProfile.status ?? ""))
+        entries.append(.appearanceFooter)
         let controllerState = ItemListControllerState(presentationData: ItemListPresentationData(presentationData), title: .text("Украшения"), leftNavigationButton: nil, rightNavigationButton: nil, backNavigationButton: ItemListBackButton(title: presentationData.strings.Common_Back))
         let listState = ItemListNodeState(presentationData: ItemListPresentationData(presentationData), entries: entries, style: .blocks, animateChanges: true)
         return (controllerState, (listState, arguments))
