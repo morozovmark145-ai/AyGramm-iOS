@@ -517,8 +517,8 @@ with open(ROOT / INPUT, "a", encoding="utf-8") as f:
 
 # Своя заметка о человеке в профиле (задаётся в меню сообщения → AyGramm).
 replace(PITEMS, "        if let phone = user.phone, !AyGrammSettings.value(AyGrammSettings.streamerKey) {\n",
-        "        if let ayGrammBadge = AyGrammRegistry.badge(user.id) {\n"
-        "            items[currentPeerInfoSection]!.append(PeerInfoScreenLabeledValueItem(id: 3104, label: \"Значок AyGramm\", text: ayGrammBadge, textColor: .primary, action: nil, requestLayout: { animated in\n"
+        "        for ayGrammRow in AyGrammRegistry.profileRows(user.id) {\n"
+        "            items[currentPeerInfoSection]!.append(PeerInfoScreenLabeledValueItem(id: ayGrammRow.0, label: ayGrammRow.1, text: ayGrammRow.2, textColor: .primary, action: nil, requestLayout: { animated in\n"
         "                interaction.requestLayout(animated)\n"
         "            }))\n"
         "        }\n"
