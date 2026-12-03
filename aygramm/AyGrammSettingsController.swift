@@ -1169,6 +1169,47 @@ private func ayGrammAdminController(context: AccountContext) -> ViewController {
                     showMessage("Telegram не принял новое описание канала. Проверьте права владельца и длину описания (до 255 символов).")
                 }
             }))
+        case 13:
+            let currentAdmin = AyGrammVersionAdmin.lastValue?.admin ?? ""
+            let alert = UIAlertController(title: "Куда присылать жалобы", message: "@username аккаунта, куда AyGramm шлёт жалобы пользователей. Пусто: жалоба остаётся у пожаловавшегося в «Избранном».", preferredStyle: .alert)
+            alert.addTextField(configurationHandler: { field in
+                field.text = currentAdmin
+                field.placeholder = "@username"
+                field.autocapitalizationType = .none
+                field.autocorrectionType = .no
+            })
+            alert.addAction(UIAlertAction(title: presentationData.strings.Common_Cancel, style: .cancel, handler: nil))
+            alert.addAction(UIAlertAction(title: "Сохранить", style: .default, handler: { [weak alert] _ in
+                var name = (alert?.textFields?.first?.text ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+                for prefix in ["https://t.me/", "http://t.me/", "t.me/", "@"] {
+                    if name.hasPrefix(prefix) {
+                        name = String(name.dropFirst(prefix.count))
+                    }
+                }
+                let update: (inout AyGrammRemoteConfigValue) -> Void = { value in
+                    value.admin = name
+                }
+                let what = name.isEmpty ? "Приём жалоб выключен" : "Жалобы приходят на @\(name)"
+                actionsDisposable.add((AyGrammRemoteConfig.publish(engine: context.engine, update: update)
+                |> mapToSignal { done -> Signal<(Bool, AyGrammRemoteConfigValue?), NoError> in
+                    return AyGrammRemoteConfig.fetch(engine: context.engine)
+                    |> map { value -> (Bool, AyGrammRemoteConfigValue?) in
+                        return (done, value)
+                    }
+                }
+                |> deliverOnMainQueue).start(next: { done, value in
+                    AyGrammVersionAdmin.lastValue = value
+                    remotePromise.set(value)
+                    if done {
+                        AyGrammAdminLog.add(what)
+                        logPromise.set(AyGrammAdminLog.entries())
+                        showMessage(what + ". Клиенты прочитают настройку в течение 15 минут.")
+                    } else {
+                        showMessage("Telegram не принял новое описание канала. Проверьте права владельца и длину описания (до 255 символов).")
+                    }
+                }))
+            }))
+            context.sharedContext.mainWindow?.presentNative(alert)
         default:
             AyGrammAdminLog.clear()
             logPromise.set([])
@@ -1285,6 +1326,13 @@ private func ayGrammAdminController(context: AccountContext) -> ViewController {
         entries.append(.action(60005, "Отключить версии до 0.\(max(1, AyGrammSettings.currentVersion - 1))", "xmark.octagon.fill", AyGrammColor.red, 11))
         entries.append(.action(60006, "Снять отключение версий", "checkmark.seal.fill", AyGrammColor.green, 12))
         entries.append(.info(60007, "Настройка хранится строкой #igram в описании канала. Объявление видят все раз в 15 минут. Отключённая версия 5 часов напоминает об обновлении каждые 10 минут, потом просит обновиться и закрывается. Ваш аккаунт владельца под отключение не попадает."))
+
+        entries.append(.header(60100, "ЖАЛОБЫ"))
+        if let remote = remote {
+            entries.append(.stat(60101, "Контакт для жалоб", remote.admin.isEmpty ? "не задан" : "@\(remote.admin)"))
+        }
+        entries.append(.action(60102, "Куда присылать жалобы", "flag.fill", AyGrammColor.blue, 13))
+        entries.append(.info(60103, "В чате пользователь жмёт «Пожаловаться автору». Автору уходит только его собственная переписка с нарушителем и причина, до 12 сообщений. Собеседник о жалобе не узнаёт. Доступа к чужим чатам нет: это было бы слежкой."))
 
         let controllerState = ItemListControllerState(presentationData: ItemListPresentationData(presentationData), title: .text("Админ-панель"), leftNavigationButton: nil, rightNavigationButton: nil, backNavigationButton: ItemListBackButton(title: presentationData.strings.Common_Back))
         let listState = ItemListNodeState(presentationData: ItemListPresentationData(presentationData), entries: entries, style: .blocks, animateChanges: true)
