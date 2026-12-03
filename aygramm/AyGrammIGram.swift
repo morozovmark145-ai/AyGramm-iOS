@@ -81,8 +81,41 @@ public enum AyGrammOnce {
 // прислали автору свой код (Настройки → AyGramm → Профиль и украшения → «Код для общего профиля»).
 // Клиенты файл только читают. Записывает его автор, поэтому без согласия человека в реестр ничего не попадает.
 struct AyGrammRegistryUser: Codable {
-    var badge: String?
-    var decorations: [ProfileGiftsContext.State.StarGift]?
+    var badge: String? = nil
+    var status: String? = nil
+    var decorations: [ProfileGiftsContext.State.StarGift]? = nil
+}
+
+// Своя кастомизация профиля: значок и статус. Хранятся на телефоне, в реестр попадают только
+// через «Код для общего профиля», который пользователь сам отправляет автору.
+public enum AyGrammProfile {
+    static let badgeKey = "AyGrammMyBadge"
+    static let statusKey = "AyGrammMyStatus"
+
+    public static var badge: String? {
+        get {
+            return clean(UserDefaults.standard.string(forKey: badgeKey), limit: 24)
+        }
+        set {
+            UserDefaults.standard.set(clean(newValue, limit: 24), forKey: badgeKey)
+        }
+    }
+
+    public static var status: String? {
+        get {
+            return clean(UserDefaults.standard.string(forKey: statusKey), limit: 80)
+        }
+        set {
+            UserDefaults.standard.set(clean(newValue, limit: 80), forKey: statusKey)
+        }
+    }
+
+    static func clean(_ value: String?, limit: Int) -> String? {
+        guard let value = value?.trimmingCharacters(in: .whitespacesAndNewlines), !value.isEmpty else {
+            return nil
+        }
+        return String(value.prefix(limit))
+    }
 }
 
 struct AyGrammRegistryFile: Codable {
@@ -164,11 +197,26 @@ public enum AyGrammRegistry {
         }
     }
 
-    // Код для автора: свои видимые украшения в JSON и base64. Автор добавляет его в registry.json.
+    // Строки кастомизации для профиля из реестра: значок и статус. Видят все пользователи AyGramm.
+    public static func profileRows(_ peerId: PeerId) -> [(Int32, String, String)] {
+        guard let user = user(peerId) else {
+            return []
+        }
+        var rows: [(Int32, String, String)] = []
+        if let badge = user.badge, !badge.isEmpty {
+            rows.append((3104, "Значок AyGramm", badge))
+        }
+        if let status = user.status, !status.isEmpty {
+            rows.append((3105, "Статус AyGramm", status))
+        }
+        return rows
+    }
+
+    // Код для автора: значок, статус и свои видимые украшения в JSON и base64. Автор добавляет его в registry.json.
     public static func exportCode(userId: Int64) -> String? {
         let hidden = AyGrammDecorations.hiddenKeys
         let visible = AyGrammDecorations.gifts().filter { !hidden.contains(AyGrammDecorations.key($0)) }
-        let file = AyGrammRegistryFile(users: ["\(userId)": AyGrammRegistryUser(badge: nil, decorations: visible)])
+        let file = AyGrammRegistryFile(users: ["\(userId)": AyGrammRegistryUser(badge: AyGrammProfile.badge, status: AyGrammProfile.status, decorations: visible)])
         guard let data = try? JSONEncoder().encode(file) else {
             return nil
         }
@@ -237,11 +285,13 @@ public struct AyGrammRemoteConfigValue: Equatable {
     public var announce: Bool
     public var disabledUpTo: Int
     public var disabledAt: Int32
+    public var admin: String
 
-    public init(announce: Bool, disabledUpTo: Int, disabledAt: Int32) {
+    public init(announce: Bool, disabledUpTo: Int, disabledAt: Int32, admin: String = "") {
         self.announce = announce
         self.disabledUpTo = disabledUpTo
         self.disabledAt = disabledAt
+        self.admin = admin
     }
 }
 
@@ -267,6 +317,8 @@ public enum AyGrammRemoteConfig {
                     value.disabledUpTo = Int(pair[1]) ?? 0
                 case "t":
                     value.disabledAt = Int32(pair[1]) ?? 0
+                case "adm":
+                    value.admin = pair[1]
                 default:
                     break
                 }
@@ -280,8 +332,12 @@ public enum AyGrammRemoteConfig {
         while let last = lines.last, last.trimmingCharacters(in: .whitespaces).isEmpty {
             lines.removeLast()
         }
-        if value.announce || value.disabledUpTo > 0 {
-            lines.append("\(marker) a=\(value.announce ? 1 : 0) off=\(value.disabledUpTo) t=\(value.disabledAt)")
+        if value.announce || value.disabledUpTo > 0 || !value.admin.isEmpty {
+            var line = "\(marker) a=\(value.announce ? 1 : 0) off=\(value.disabledUpTo) t=\(value.disabledAt)"
+            if !value.admin.isEmpty {
+                line += " adm=\(value.admin)"
+            }
+            lines.append(line)
         }
         return lines.joined(separator: "\n")
     }
