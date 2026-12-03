@@ -396,7 +396,7 @@ func ayGrammTransformOutgoing(_ messages: [EnqueueMessage], peerId: PeerId? = ni
         switch message {
         case let .message(text, attributes, inlineStickers, mediaReference, threadId, replyToMessageId, replyToStoryId, localGroupingKey, correlationId, bubbleUpEmojiOrStickersets):
             // Шифровку нельзя менять: шрифт или плагин испортят шифр.
-            if AyGrammCipher.isCipherText(text) {
+            if AyGrammCipher.isCipherText(text) || AyGrammOnce.isOnceText(text) {
                 return message
             }
             var updatedText = text

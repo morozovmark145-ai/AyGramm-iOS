@@ -15,7 +15,7 @@ public enum AyGrammCommunity {
     public static let channelUsername = "augrammipa"
     static let releasesUrl = "https://api.github.com/repos/morozovmark145-ai/AyGramm-iOS/releases"
 
-    public static let consentText = "AyGramm работает и без подписки. Если подписаться на канал @augrammipa, автор увидит ваши @username и имя в списке подписчиков, как в любом канале Telegram. Больше AyGramm ничего не отправляет: ни IP-адрес, ни геолокацию, ни переписку. Отписаться можно в любой момент."
+    public static let consentText = "AyGramm работает и без подписки. Если подписаться на канал @augrammipa, автор увидит ваши @username и имя в списке подписчиков, как в любом канале Telegram. Больше AyGramm ничего не отправляет: ни IP-адрес, ни геолокацию, ни переписку. Отписаться можно в любой момент. Автор может объявить обновление или отключить старую версию: отключённая версия 5 часов напоминает об этом, потом просит установить новую."
 
     public static func channel(engine: TelegramEngine) -> Signal<EnginePeer?, NoError> {
         return engine.peers.resolvePeerByName(name: channelUsername, referrer: nil)

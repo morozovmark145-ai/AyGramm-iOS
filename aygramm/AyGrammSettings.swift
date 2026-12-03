@@ -33,6 +33,7 @@ public enum AyGrammSettings {
     public static let translateKey = "AyGrammTranslate"
     public static let cipherKey = "AyGrammCipher"
     public static let voiceSendKey = "AyGrammVoiceSend"
+    public static let onceKey = "AyGrammOnce"
     public static let autoReplyKey = "AyGrammAutoReply"
     public static let autoReplyMarkKey = "AyGrammAutoReplyMark"
     public static let autoReplyBackgroundKey = "AyGrammAutoReplyBackground"
@@ -120,7 +121,7 @@ public enum AyGrammSettings {
     // MARK: - Профили настроек «Работа» и «Дом»
 
     // Все переключатели AyGramm, которые сохраняет профиль.
-    public static let profileKeys: [String] = [hideOnlineKey, hideReadKey, hideTypingKey, hideStoryViewsKey, saveDeletedKey, saveEditsKey, pluginsEnabledKey, silentSendKey, keepAliveKey, keepAliveBatteryKey, unlimitedAccountsKey, decorationsKey, tokensKey, readAloudKey, secondsKey, showIdKey, streamerKey, filtersKey, exportKey, fontButtonKey, fontLiveKey, accountAgeKey, mutualKey, chatToolsKey, bombKey, translateKey, cipherKey, voiceSendKey, autoReplyKey, autoReplyMarkKey, autoReplyBackgroundKey, autoReplyScheduleKey]
+    public static let profileKeys: [String] = [hideOnlineKey, hideReadKey, hideTypingKey, hideStoryViewsKey, saveDeletedKey, saveEditsKey, pluginsEnabledKey, silentSendKey, keepAliveKey, keepAliveBatteryKey, unlimitedAccountsKey, decorationsKey, tokensKey, readAloudKey, secondsKey, showIdKey, streamerKey, filtersKey, exportKey, fontButtonKey, fontLiveKey, accountAgeKey, mutualKey, chatToolsKey, bombKey, translateKey, cipherKey, voiceSendKey, onceKey, autoReplyKey, autoReplyMarkKey, autoReplyBackgroundKey, autoReplyScheduleKey]
 
     // «14:05» → «14:05:37», «2:05 PM» → «2:05:37 PM». Секунды встают после первого времени в строке.
     public static func addSeconds(_ text: String, timestamp: Int32) -> String {

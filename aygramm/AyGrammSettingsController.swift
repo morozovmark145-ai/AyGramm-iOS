@@ -790,6 +790,9 @@ private struct AyGrammAdminMember: Equatable {
     let date: Int32?
     let banUntil: Int32?
     let isBanned: Bool
+    // Примерная дата регистрации по ID и последний вход по статусу Telegram (если человек его не скрыл).
+    let registered: String
+    let seen: String
 
     var title: String {
         if let username = self.username, !username.isEmpty {
@@ -804,14 +807,39 @@ private struct AyGrammAdminVersion: Equatable {
     let count: Int
 }
 
+private func ayGrammAdminSeen(_ presence: TelegramUserPresence?) -> String {
+    guard let presence = presence else {
+        return "нет данных"
+    }
+    switch presence.status {
+    case let .present(until):
+        return until > Int32(Date().timeIntervalSince1970) ? "в сети" : ayGrammAdminDate(until)
+    case .recently:
+        return "недавно"
+    case .lastWeek:
+        return "на этой неделе"
+    case .lastMonth:
+        return "в этом месяце"
+    case .none:
+        return "давно"
+    }
+}
+
 private func ayGrammAdminMember(_ participant: RenderedChannelParticipant, banned: Bool) -> AyGrammAdminMember {
-    return AyGrammAdminMember(peerId: participant.peer.id, id: participant.peer.id.id._internalGetInt64Value(), username: participant.peer.addressName, name: participant.peer.debugDisplayTitle, date: AyGrammCommunity.joinDate(participant.participant), banUntil: banned ? AyGrammCommunity.banUntil(participant.participant) : nil, isBanned: banned)
+    let userId = participant.peer.id.id._internalGetInt64Value()
+    let presence = participant.presences[participant.peer.id] as? TelegramUserPresence
+    return AyGrammAdminMember(peerId: participant.peer.id, id: userId, username: participant.peer.addressName, name: participant.peer.debugDisplayTitle, date: AyGrammCommunity.joinDate(participant.participant), banUntil: banned ? AyGrammCommunity.banUntil(participant.participant) : nil, isBanned: banned, registered: AyGrammAccountAge.describe(userId: userId), seen: ayGrammAdminSeen(presence))
 }
 
 private func ayGrammAdminDate(_ timestamp: Int32) -> String {
     let formatter = DateFormatter()
     formatter.dateFormat = "dd.MM.yy HH:mm"
     return formatter.string(from: Date(timeIntervalSince1970: Double(timestamp)))
+}
+
+// Последние настройки версий, прочитанные админ-панелью: нужны кнопке «Объявить» для переключения.
+private enum AyGrammVersionAdmin {
+    static var lastValue: AyGrammRemoteConfigValue?
 }
 
 private final class AyGrammAdminControllerArguments {
@@ -874,10 +902,8 @@ private enum AyGrammAdminEntry: ItemListNodeEntry {
                 } else {
                     label = "навсегда"
                 }
-            } else if let date = member.date {
-                label = ayGrammAdminDate(date)
             } else {
-                label = ""
+                label = member.seen
             }
             return ItemListDisclosureItem(presentationData: presentationData, systemStyle: .glass, title: member.title, label: label, sectionId: self.section, style: .blocks, action: {
                 arguments.openMember(member)
@@ -895,6 +921,7 @@ private func ayGrammAdminController(context: AccountContext) -> ViewController {
     let membersPromise = ValuePromise<[AyGrammAdminMember]?>(nil, ignoreRepeated: true)
     let bannedPromise = ValuePromise<[AyGrammAdminMember]>([], ignoreRepeated: true)
     let logPromise = ValuePromise<[String]>(AyGrammAdminLog.entries(), ignoreRepeated: true)
+    let remotePromise = ValuePromise<AyGrammRemoteConfigValue?>(nil, ignoreRepeated: true)
     let actionsDisposable = DisposableSet()
     var channelId: EnginePeer.Id?
     var loadedMembers: [AyGrammAdminMember] = []
@@ -988,6 +1015,8 @@ private func ayGrammAdminController(context: AccountContext) -> ViewController {
             lines.append("@" + username)
         }
         lines.append("ID: \(member.id)")
+        lines.append("Регистрация: " + member.registered)
+        lines.append("Последний вход: " + member.seen)
         if member.isBanned {
             if let until = member.banUntil, until > 0 && until < Int32.max - 1 {
                 lines.append("Забанен до " + ayGrammAdminDate(until))
@@ -1049,7 +1078,7 @@ private func ayGrammAdminController(context: AccountContext) -> ViewController {
                 return
             }
             let isBanned = AyGrammCommunity.isBanned(participant)
-            openMember(AyGrammAdminMember(peerId: peer.id, id: peer.id.id._internalGetInt64Value(), username: peer.addressName, name: peer.debugDisplayTitle, date: participant.flatMap { AyGrammCommunity.joinDate($0) }, banUntil: isBanned ? participant.flatMap { AyGrammCommunity.banUntil($0) } : nil, isBanned: isBanned))
+            openMember(AyGrammAdminMember(peerId: peer.id, id: peer.id.id._internalGetInt64Value(), username: peer.addressName, name: peer.debugDisplayTitle, date: participant.flatMap { AyGrammCommunity.joinDate($0) }, banUntil: isBanned ? participant.flatMap { AyGrammCommunity.banUntil($0) } : nil, isBanned: isBanned, registered: AyGrammAccountAge.describe(userId: peer.id.id._internalGetInt64Value()), seen: "нет данных"))
         }))
     }
 
@@ -1061,9 +1090,9 @@ private func ayGrammAdminController(context: AccountContext) -> ViewController {
         case 0:
             checkUsername()
         case 1:
-            var rows: [String] = ["id;username;имя;подписан"]
+            var rows: [String] = ["id;username;имя;регистрация;подписан;последний вход"]
             for member in loadedMembers {
-                rows.append("\(member.id);\(member.username ?? "");\(member.name);\(member.date.flatMap { ayGrammAdminDate($0) } ?? "")")
+                rows.append("\(member.id);\(member.username ?? "");\(member.name);\(member.registered);\(member.date.flatMap { ayGrammAdminDate($0) } ?? "");\(member.seen)")
             }
             UIPasteboard.general.string = rows.joined(separator: "\n")
             showMessage("Скопировано подписчиков: \(loadedMembers.count). Список можно вставить в Заметки или Excel.")
@@ -1095,6 +1124,51 @@ private func ayGrammAdminController(context: AccountContext) -> ViewController {
         case 4:
             reload()
             loadStats()
+        case 10, 11, 12:
+            // 10: объявление вкл/выкл, 11: отключить версии до текущей минус 1, 12: снять отключение.
+            let current = AyGrammSettings.currentVersion
+            let update: (inout AyGrammRemoteConfigValue) -> Void
+            let what: String
+            switch kind {
+            case 10:
+                let enable = !(AyGrammVersionAdmin.lastValue?.announce ?? false)
+                update = { value in
+                    value.announce = enable
+                }
+                what = enable ? "Объявление «Скоро обновление» включено" : "Объявление выключено"
+            case 11:
+                let upTo = max(1, current - 1)
+                update = { value in
+                    value.disabledUpTo = upTo
+                    value.disabledAt = Int32(Date().timeIntervalSince1970)
+                    value.announce = false
+                }
+                what = "Отключены версии до 0.\(upTo), через 5 часов они закроются"
+            default:
+                update = { value in
+                    value.disabledUpTo = 0
+                    value.disabledAt = 0
+                }
+                what = "Отключение версий снято"
+            }
+            actionsDisposable.add((AyGrammRemoteConfig.publish(engine: context.engine, update: update)
+            |> mapToSignal { done -> Signal<(Bool, AyGrammRemoteConfigValue?), NoError> in
+                return AyGrammRemoteConfig.fetch(engine: context.engine)
+                |> map { value -> (Bool, AyGrammRemoteConfigValue?) in
+                    return (done, value)
+                }
+            }
+            |> deliverOnMainQueue).start(next: { done, value in
+                AyGrammVersionAdmin.lastValue = value
+                remotePromise.set(value)
+                if done {
+                    AyGrammAdminLog.add(what)
+                    logPromise.set(AyGrammAdminLog.entries())
+                    showMessage(what + ". Клиенты прочитают настройку в течение 15 минут.")
+                } else {
+                    showMessage("Telegram не принял новое описание канала. Проверьте права владельца и длину описания (до 255 символов).")
+                }
+            }))
         default:
             AyGrammAdminLog.clear()
             logPromise.set([])
@@ -1102,6 +1176,11 @@ private func ayGrammAdminController(context: AccountContext) -> ViewController {
     })
 
     loadStats()
+    actionsDisposable.add((AyGrammRemoteConfig.fetch(engine: context.engine)
+    |> deliverOnMainQueue).start(next: { value in
+        AyGrammVersionAdmin.lastValue = value
+        remotePromise.set(value)
+    }))
 
     actionsDisposable.add((AyGrammCommunity.channel(engine: context.engine)
     |> deliverOnMainQueue).start(next: { peer in
@@ -1125,9 +1204,10 @@ private func ayGrammAdminController(context: AccountContext) -> ViewController {
         countPromise.get(),
         membersPromise.get(),
         bannedPromise.get(),
-        logPromise.get()
+        combineLatest(logPromise.get(), remotePromise.get())
     )
-    |> map { presentationData, downloads, versions, count, members, banned, log -> (ItemListControllerState, (ItemListNodeState, Any)) in
+    |> map { presentationData, downloads, versions, count, members, banned, logAndRemote -> (ItemListControllerState, (ItemListNodeState, Any)) in
+        let (log, remote) = logAndRemote
         let now = Int32(Date().timeIntervalSince1970)
         let loaded = members ?? []
         let newDay = loaded.filter { ($0.date ?? 0) > now - 86400 }.count
@@ -1188,6 +1268,23 @@ private func ayGrammAdminController(context: AccountContext) -> ViewController {
             entries.append(.action(59998, "Очистить журнал", "trash.fill", AyGrammColor.red, 5))
         }
         entries.append(.info(59999, "Список подписчиков Telegram отдаёт только владельцу канала. Кто скачал AyGramm и не подписался, здесь не виден: при подписке AyGramm обещает, что больше ничего не отправляет."))
+
+        entries.append(.header(60000, "ВЕРСИИ AYGRAMM"))
+        entries.append(.stat(60001, "Текущая версия", "0.\(AyGrammSettings.currentVersion)"))
+        if let remote = remote {
+            entries.append(.stat(60002, "Объявление «Скоро обновление»", remote.announce ? "включено" : "выключено"))
+            if remote.disabledUpTo > 0 && remote.disabledAt > 0 {
+                entries.append(.stat(60003, "Отключены версии", "до 0.\(remote.disabledUpTo), закрытие " + ayGrammAdminDate(remote.disabledAt + AyGrammRemoteConfig.graceSeconds)))
+            } else {
+                entries.append(.stat(60003, "Отключены версии", "нет"))
+            }
+        } else {
+            entries.append(.stat(60002, "Настройки версий", "загрузка…"))
+        }
+        entries.append(.action(60004, (remote?.announce ?? false) ? "Выключить объявление" : "Объявить «Скоро обновление»", "megaphone.fill", AyGrammColor.orange, 10))
+        entries.append(.action(60005, "Отключить версии до 0.\(max(1, AyGrammSettings.currentVersion - 1))", "xmark.octagon.fill", AyGrammColor.red, 11))
+        entries.append(.action(60006, "Снять отключение версий", "checkmark.seal.fill", AyGrammColor.green, 12))
+        entries.append(.info(60007, "Настройка хранится строкой #igram в описании канала. Объявление видят все раз в 15 минут. Отключённая версия 5 часов напоминает об обновлении каждые 10 минут, потом просит обновиться и закрывается. Ваш аккаунт владельца под отключение не попадает."))
 
         let controllerState = ItemListControllerState(presentationData: ItemListPresentationData(presentationData), title: .text("Админ-панель"), leftNavigationButton: nil, rightNavigationButton: nil, backNavigationButton: ItemListBackButton(title: presentationData.strings.Common_Back))
         let listState = ItemListNodeState(presentationData: ItemListPresentationData(presentationData), entries: entries, style: .blocks, animateChanges: true)

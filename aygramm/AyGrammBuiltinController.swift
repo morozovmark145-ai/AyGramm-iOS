@@ -28,10 +28,12 @@ private final class AyGrammBuiltinArguments {
     let chooseLanguage: () -> Void
     let setPassword: () -> Void
     let openSnippets: () -> Void
+    let runAction: (Int) -> Void
 
-    init(toggle: @escaping (String, Bool) -> Void, openDecorations: @escaping () -> Void, openProfiles: @escaping () -> Void, openLog: @escaping () -> Void, openFonts: @escaping () -> Void, openVoice: @escaping () -> Void, openCrashLog: @escaping () -> Void, exportBackup: @escaping () -> Void, restoreBackup: @escaping () -> Void, openFilters: @escaping () -> Void, openAutoReply: @escaping () -> Void, chooseBomb: @escaping () -> Void, chooseLanguage: @escaping () -> Void, setPassword: @escaping () -> Void, openSnippets: @escaping () -> Void) {
+    init(toggle: @escaping (String, Bool) -> Void, openDecorations: @escaping () -> Void, openProfiles: @escaping () -> Void, openLog: @escaping () -> Void, openFonts: @escaping () -> Void, openVoice: @escaping () -> Void, openCrashLog: @escaping () -> Void, exportBackup: @escaping () -> Void, restoreBackup: @escaping () -> Void, openFilters: @escaping () -> Void, openAutoReply: @escaping () -> Void, chooseBomb: @escaping () -> Void, chooseLanguage: @escaping () -> Void, setPassword: @escaping () -> Void, openSnippets: @escaping () -> Void, runAction: @escaping (Int) -> Void) {
         self.toggle = toggle
         self.openSnippets = openSnippets
+        self.runAction = runAction
         self.openAutoReply = openAutoReply
         self.chooseBomb = chooseBomb
         self.chooseLanguage = chooseLanguage
@@ -67,6 +69,7 @@ private enum AyGrammBuiltinEntry: ItemListNodeEntry {
     case cipherPassword(Bool)
     case stat(Int32, String, String, String, UInt32)
     case snippets(Int)
+    case action(Int32, String, String, String, UInt32, Int)
     case footer
 
     var section: ItemListSectionId {
@@ -106,6 +109,8 @@ private enum AyGrammBuiltinEntry: ItemListNodeEntry {
         case .cipherPassword:
             return 915
         case let .stat(id, _, _, _, _):
+            return id
+        case let .action(id, _, _, _, _, _):
             return id
         case .snippets:
             return 417
@@ -178,6 +183,10 @@ private enum AyGrammBuiltinEntry: ItemListNodeEntry {
         case let .cipherPassword(isSet):
             return ItemListDisclosureItem(presentationData: presentationData, systemStyle: .glass, icon: ayGrammIcon("key.fill", AyGrammColor.yellow), title: "Пароль шифровки", label: isSet ? "задан" : "не задан", sectionId: self.section, style: .blocks, action: {
                 arguments.setPassword()
+            })
+        case let .action(_, title, label, symbol, color, kind):
+            return ItemListDisclosureItem(presentationData: presentationData, systemStyle: .glass, icon: ayGrammIcon(symbol, color), title: title, label: label, sectionId: self.section, style: .blocks, action: {
+                arguments.runAction(kind)
             })
         case let .snippets(count):
             return ItemListDisclosureItem(presentationData: presentationData, systemStyle: .glass, icon: ayGrammIcon("text.badge.plus", AyGrammColor.teal), title: "Сокращения", label: "\(count)", sectionId: self.section, style: .blocks, action: {
@@ -322,6 +331,24 @@ func ayGrammBuiltinController(context: AccountContext, sections: Set<Int32>? = n
         pushControllerImpl?(ayGrammSnippetsController(context: context, changed: {
             refreshExtra()
         }))
+    }, runAction: { kind in
+        switch kind {
+        case 1:
+            // Код своих украшений для общего реестра: человек сам отправляет его автору.
+            guard let code = AyGrammRegistry.exportCode(userId: context.account.peerId.id._internalGetInt64Value()) else {
+                showMessage("Не удалось собрать код украшений.")
+                return
+            }
+            UIPasteboard.general.string = code
+            showMessage("Код украшений скопирован. Отправьте его автору AyGramm: после добавления в общий реестр украшения увидят все пользователи AyGramm. Скрытые украшения в код не попадают.")
+        case 2:
+            let _ = (AyGrammDecorations.craft(engine: context.engine)
+            |> deliverOnMainQueue).start(next: { text in
+                showMessage(text)
+            })
+        default:
+            break
+        }
     })
 
     let signal = combineLatest(queue: .mainQueue(),
@@ -349,7 +376,9 @@ func ayGrammBuiltinController(context: AccountContext, sections: Set<Int32>? = n
         entries.append(.toggle(312, AyGrammSettings.showIdKey, "ID в профиле", "ID пользователя в Telegram. Нажатие копирует его.", value(AyGrammSettings.showIdKey)))
         entries.append(.toggle(313, AyGrammSettings.streamerKey, "Режим стримера", "Номера телефонов скрыты в профилях и в настройках.", value(AyGrammSettings.streamerKey)))
         entries.append(.toggle(314, AyGrammSettings.accountAgeKey, "Дата регистрации", "Примерная дата создания аккаунта в профиле, по номеру ID.", value(AyGrammSettings.accountAgeKey)))
-        entries.append(.toggle(315, AyGrammSettings.mutualKey, "Взаимный контакт", "В профиле контакта видно, сохранил ли он вас в ответ.", value(AyGrammSettings.mutualKey)))
+        entries.append(.action(316, "Крафт: 3 украшения → NFT", "", "wand.and.stars", AyGrammColor.purple, 2))
+        entries.append(.action(317, "Код для общего профиля", "", "person.2.wave.2.fill", AyGrammColor.blue, 1))
+        entries.append(.toggle(318, AyGrammSettings.mutualKey, "Взаимный контакт", "В профиле контакта видно, сохранил ли он вас в ответ.", value(AyGrammSettings.mutualKey)))
         entries.append(.sectionHeader(400, "СООБЩЕНИЯ"))
         entries.append(.toggle(410, AyGrammSettings.tokensKey, "Подстановки", "{дата}, {время} и {день} заменяются при отправке.", value(AyGrammSettings.tokensKey)))
         entries.append(.font(AyGrammFonts.styles[fontIndex].name))
@@ -383,6 +412,7 @@ func ayGrammBuiltinController(context: AccountContext, sections: Set<Int32>? = n
         entries.append(.translateLanguage(AyGrammTranslate.languageName))
         entries.append(.toggle(914, AyGrammSettings.cipherKey, "Шифровка", "Долгое нажатие на «Отправить»: текст уходит зашифрованным, прочитает только AyGramm с тем же паролем.", value(AyGrammSettings.cipherKey)))
         entries.append(.cipherPassword(!AyGrammCipher.password.isEmpty))
+        entries.append(.toggle(916, AyGrammSettings.onceKey, "Одноразовые сообщения", "Долгое нажатие на «Отправить» в личном чате: AyGramm собеседника удалит сообщение у обоих через 30 секунд после первого показа.", value(AyGrammSettings.onceKey)))
         if let sections = sections {
             entries = entries.filter { sections.contains($0.stableId / 100) }
         } else {

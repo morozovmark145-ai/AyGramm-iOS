@@ -49,7 +49,7 @@ def wrap(rel, line_pattern, condition, count):
 
 # Новые файлы.
 (ROOT / CORE / "AyGramm").mkdir(parents=True, exist_ok=True)
-for name in ["AyGrammSettings.swift", "AyGrammCommunity.swift", "AyGrammPlugins.swift", "AyGrammNetwork.swift", "AyGrammDecorations.swift", "AyGrammFonts.swift", "AyGrammVoice.swift", "AyGrammTools.swift", "AyGrammFilters.swift", "AyGrammExtras.swift", "AyGrammAutoReply.swift"]:
+for name in ["AyGrammSettings.swift", "AyGrammCommunity.swift", "AyGrammPlugins.swift", "AyGrammNetwork.swift", "AyGrammDecorations.swift", "AyGrammFonts.swift", "AyGrammVoice.swift", "AyGrammTools.swift", "AyGrammFilters.swift", "AyGrammExtras.swift", "AyGrammAutoReply.swift", "AyGrammIGram.swift"]:
     shutil.copy(ROOT / "aygramm" / name, ROOT / CORE / "AyGramm" / name)
 shutil.copy(ROOT / "aygramm/AyGrammSettingsController.swift", ROOT / PEER / "AyGrammSettingsController.swift")
 shutil.copy(ROOT / "aygramm/AyGrammDecorationsController.swift", ROOT / PEER / "AyGrammDecorationsController.swift")
@@ -269,9 +269,14 @@ replace(GIFTS,
         "    public var state: Signal<ProfileGiftsContext.State, NoError> {\n        return Signal { subscriber in\n",
         "    public var state: Signal<ProfileGiftsContext.State, NoError> {\n"
         "        let isOwn = self.ayGrammIsOwn\n"
+        "        let ayGrammPeerId = self.peerId\n"
+        "        let ayGrammMainList = self.collectionId == nil\n"
         "        return combineLatest(self.ayGrammServerState, AyGrammDecorations.updates)\n"
         "        |> map { state, _ -> ProfileGiftsContext.State in\n"
-        "            return isOwn ? ayGrammWithDecorations(state) : state\n"
+        "            if isOwn {\n"
+        "                return ayGrammWithDecorations(state)\n"
+        "            }\n"
+        "            return ayGrammMainList ? ayGrammWithRemoteDecorations(state, peerId: ayGrammPeerId) : state\n"
         "        }\n"
         "    }\n"
         "    \n"
@@ -285,6 +290,10 @@ replace(GIFTS, "        limit: Int32 = 36\n    ) {\n        self.peerId = peerId
 replace(f"{PEER}/PeerInfoData.swift",
         "                        if let starGiftsCount = cachedData.starGiftsCount, starGiftsCount > 0 {\n                            availablePanes?.insert(.gifts, at: 1)\n",
         "                        if (cachedData.starGiftsCount ?? 0) > 0 || AyGrammDecorations.hasGifts {\n                            availablePanes?.insert(.gifts, at: 1)\n")
+# Чужой профиль: вкладка «Подарки» есть и у тех, чьи украшения лежат в общем реестре iGram.
+replace(f"{PEER}/PeerInfoData.swift",
+        "                        if let starGiftsCount = cachedData.starGiftsCount, starGiftsCount > 0 {\n                            availablePanes?.insert(.gifts, at: hasStories ? 1 : 0)\n",
+        "                        if (cachedData.starGiftsCount ?? 0) > 0 || AyGrammRegistry.hasDecorations(peerView.peerId) {\n                            availablePanes?.insert(.gifts, at: hasStories ? 1 : 0)\n")
 GLIST = "submodules/TelegramUI/Components/PeerInfo/PeerInfoVisualMediaPaneNode/Sources/GiftsListView.swift"
 replace(GLIST, "                let itemReferenceId = product.reference?.stringValue ?? \"\"\n",
         "                if AyGrammDecorations.isDecoration(product) {\n"
@@ -479,6 +488,10 @@ replace("submodules/TelegramUI/Components/Chat/ChatMessageTextBubbleContentNode/
         "                        rawText = ayGrammPlain\n"
         "                        messageEntities = nil\n"
         "                    }\n"
+        "                    if let ayGrammOnce = AyGrammOnce.displayText(rawText, messageId: item.message.id, incoming: item.message.effectivelyIncoming(item.context.account.peerId), account: item.context.account) {\n"
+        "                        rawText = ayGrammOnce\n"
+        "                        messageEntities = nil\n"
+        "                    }\n"
         "                    let translateToLanguage = item.associatedData.translateToLanguage\n")
 
 # Шрифт при наборе: после каждого изменения текста готовые слова получают выбранный шрифт.
@@ -504,6 +517,11 @@ with open(ROOT / INPUT, "a", encoding="utf-8") as f:
 
 # Своя заметка о человеке в профиле (задаётся в меню сообщения → AyGramm).
 replace(PITEMS, "        if let phone = user.phone, !AyGrammSettings.value(AyGrammSettings.streamerKey) {\n",
+        "        if let ayGrammBadge = AyGrammRegistry.badge(user.id) {\n"
+        "            items[currentPeerInfoSection]!.append(PeerInfoScreenLabeledValueItem(id: 3104, label: \"Значок AyGramm\", text: ayGrammBadge, textColor: .primary, action: nil, requestLayout: { animated in\n"
+        "                interaction.requestLayout(animated)\n"
+        "            }))\n"
+        "        }\n"
         "        if let ayGrammNote = AyGrammNotes.note(user.id) {\n"
         "            items[currentPeerInfoSection]!.append(PeerInfoScreenLabeledValueItem(id: 3103, label: \"Ваша заметка\", text: ayGrammNote, textColor: .primary, action: nil, requestLayout: { animated in\n"
         "                interaction.requestLayout(animated)\n"
